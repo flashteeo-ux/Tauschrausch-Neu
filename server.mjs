@@ -23,7 +23,7 @@ const assets = new Map(Object.entries({
   'hero.jpg':'image/jpeg', 'lukas.jpg':'image/jpeg',
 }))
 for (let i=0;i<12;i++) assets.set(i+'.jpg','image/jpeg')
-for (const name of ['data','plz','exchange','updates','swiss','qr','community','app','tensorflow','mobilenet','skin','sw']) assets.set(name+'.js','text/javascript; charset=utf-8')
+for (const name of ['data','plz','exchange','updates','swiss','qr','community','app','tensorflow','mobilenet','skin','sw','assist-core','assist-ui']) assets.set(name+'.js','text/javascript; charset=utf-8')
 
 const routes = {
   'offers':['GET','POST','PATCH','DELETE'], 'offer_messages':['GET','POST'], 'exchanges':['GET'],

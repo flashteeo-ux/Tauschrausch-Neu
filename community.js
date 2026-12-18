@@ -21,6 +21,7 @@ function matchesSearch(i,s){
  if(!available(i)||f.radius&&!(distance(f.origin,i.zip)<=Number(f.radius)))return false;
  if(!(s.cat==='Alle'||i.category===s.cat||s.cat==='Gratis'&&i.gift))return false;
  if(f.type&&i.gift!==(f.type==='Gratis')||f.quality&&i.quality!==f.quality||f.city&&i.city!==f.city)return false;
+ if(s.smart)return assist.covers(s.q,i).length===assist.words(s.q).length;
  const haystack=[i.title,i.description,i.category,i.city,i.zip,i.author,i.gift?'gratis':'tauschen'].join(' ').toLowerCase();
  return s.q.trim().toLowerCase().split(/\s+/).every(w=>haystack.includes(w));
 }
@@ -34,6 +35,7 @@ function showDetail(i,own){
  <p class="desc">${esc(i.description)}</p>
  ${!i.gift&&i.wish?'<p class="want">'+ic('swap')+' Gesucht · '+esc(i.wish)+'</p>':''}
  <div class="spread">${author}${!own&&uid()?btn('flag:'+i.id,'Melden','link'):''}</div>
+ ${assistDetail(i.id)}
  <div class="detail-actions row wrap">
  ${i.hidden?'<p>Dieses Inserat wurde von der Moderation ausgeblendet.</p>':''}
  ${requestButton(i)}${own&&i.status&&i.status!=='available'?btn('trades','Zu den Anfragen','secondary'):own?btn('edit:'+i.id,'Bearbeiten','secondary')+btn('delete:'+i.id,'Löschen','danger'):btn('talk:'+i.id,ic('chat')+'Nachricht senden','secondary')}</div></div></div>`);
@@ -49,21 +51,19 @@ function milestones(count,gifts){
  <div class="row wrap">${awards.filter(a=>a[0]).map(a=>'<b>✦ '+a[1]+'</b>').join('')||'Deine erste Übergabe schaltet ein Abzeichen frei.'}</div></div>`;
 }
 function accountTools(){
- return '<div class="row wrap">'+btn('searches','Suchaufträge'+countBadge(alertCount()),'secondary')+btn('matches','Meine Matches','secondary')+
+ return '<div class="row wrap">'+btn('searches','Suchaufträge'+countBadge(alertCount()),'secondary')+btn('matches','Meine Matches','secondary')+btn('chain','Tauschketten','secondary')+btn('reportRecap','Jahresrückblick','secondary')+
  (demo?btn('demoChooser','Demoperson wechseln','secondary'):'')+(moderator?btn('reviewQueue','Moderation','secondary'):'')+'</div>';
 }
 // Wechselwirkungen der Wünsche zählen stärker als örtliche Nähe.
 function matchList(){
  const mine=items.filter(i=>available(i)&&!i.gift&&i.owner===uid());
- const score=(a,b)=> (a.wish||'').toLowerCase().split(/[^\p{L}\p{N}]+/u)
-  .filter(w=>w.length>2&&!['oder','und','ein','eine','für','mit'].includes(w))
-  .some(w=>[b.title,b.category].join(' ').toLowerCase().includes(w));
+ const score=(a,b)=>assist.covers(a.wish,b);
  const choices=[];
  for(const b of items.filter(i=>available(i)&&!i.gift&&i.owner!==uid())){
    const pairs=mine.map(a=>{
     const d=distance(a.zip,b.zip),wants=score(a,b),wanted=score(b,a);
-    const reasons=[wants&&'Dein Wunsch',wanted&&'Dein Artikel ist gesucht',a.category===b.category&&'Gleiche Kategorie',d<=50&&'ca. '+Math.round(d)+' km'].filter(Boolean);
-    return {a,b,reasons,value:4*wants+4*wanted+Number(a.category===b.category)+(d<=50?1-d/51:0)};
+    const reasons=[wants.length&&'Dein Wunsch: '+wants.join(', '),wanted.length&&'Gegenseite sucht: '+wanted.join(', '),a.category===b.category&&'Gleiche Kategorie',d<=50&&'ca. '+Math.round(d)+' km'].filter(Boolean);
+    return {a,b,reasons,value:4*Number(wants.length>0)+4*Number(wanted.length>0)+Number(a.category===b.category)+(d<=50?1-d/51:0)};
    }).sort((a,b)=>b.value-a.value);
    if(pairs[0]?.value>0)choices.push(pairs[0]);
  }
@@ -95,7 +95,7 @@ function checkAlerts(list){
 }
 function searchPanel(){
  const rows=watches();
- panel('Suchaufträge',`<div class="deal stack"><small>Aktuelle Suche</small><h3>${esc(watchLabel({q,filters,cat}))}</h3>${btn('watch','Suche speichern','primary')}</div>
+ panel('Suchaufträge',`<div class="deal stack"><small>Aktuelle Suche</small><h3>${esc(watchLabel({q,filters,cat,smart:smartQuery}))}</h3>${btn('watch','Suche speichern','primary')}</div>
  <p class="note">Gespeichert in diesem Browser. Neue Treffer erscheinen beim Öffnen und solange die Seite aktiv ist.</p>${rows.map(s=>`<div class="spread deal">${btn('useWatch:'+s.id,esc(watchLabel(s))+countBadge(s.news.length),'link')+btn('deleteWatch:'+s.id,'Löschen','link')}</div>`).join('')}`)
 }
 async function pollSearches(){
@@ -108,7 +108,7 @@ setInterval(()=>pollSearches().catch(()=>{}),45000);
 document.addEventListener('visibilitychange',()=>pollSearches().catch(()=>{}));
 function marketMap(){
  const groups=new Map();
- const list=items.filter(i=>matchesSearch(i,{q,cat,filters}));
+ const list=items.filter(i=>matchesSearch(i,{q,cat,filters,smart:smartQuery}));
  for(const i of list){
    const key=places[i.zip]?i.zip:'unknown';
    if(!groups.has(key))groups.set(key,[]);
@@ -196,13 +196,15 @@ async function reviewQueue(){
  if(!moderator)throw Error('Keine Moderationsrechte.');
  const rows=demo?read('demo-reports',[]):await api('rest/v1/market_reports?select=id,reason,reported,offer_id,resolved&order=created.desc');
  const hidden=items.filter(i=>i.hidden);
+ const hints=items.filter(available).map(i=>({i,notes:assist.reviewHints(i,items)})).filter(row=>row.notes.length).slice(0,20);
+ const review='<h2>Hinweise zur Prüfung</h2>'+(hints.map(({i,notes})=>'<div class="deal">'+btn('show:'+i.id,esc(i.title),'link')+'<p>'+esc(notes.join(' · '))+'</p></div>').join('')||'<p>Keine Hinweise aus dem öffentlichen Inserattext.</p>');
  panel('Moderation',`<p>${demo?'Lokale Demo · ':''}${rows.filter(r=>!r.resolved).length} offene Meldungen</p>${rows.filter(r=>!r.resolved).map(r=>{
    const i=get(r.offer_id);
    return `<div class="deal stack"><h3>${esc(i?.title||memberName(r.reported))}</h3><p class="desc">${esc(r.reason)}</p>
     <div class="row wrap">${i?btn('show:'+i.id,'Ansehen','link'):btn('profile:'+r.reported,'Zum Profil','link')}
     ${i&&!i.hidden&&(!i.status||i.status==='available')?btn('moderate:'+i.id,'Ausblenden','danger'):''}
     ${btn('resolve:'+r.id,'Erledigt','secondary')}</div></div>`;
- }).join('')}<h2>Ausgeblendete Angebote</h2>${hidden.map(i=>`<div class="spread deal">${btn('show:'+i.id,esc(i.title),'link')+btn('moderate:'+i.id,'Freigeben','secondary')}</div>`).join('')||'<p>Keine ausgeblendeten Angebote</p>'}`,'account','Konto');
+ }).join('')}<h2>Ausgeblendete Angebote</h2>${hidden.map(i=>`<div class="spread deal">${btn('show:'+i.id,esc(i.title),'link')+btn('moderate:'+i.id,'Freigeben','secondary')}</div>`).join('')||'<p>Keine ausgeblendeten Angebote</p>'}${review}`,'account','Konto');
 }
 async function moderation(k,id){
  if(!moderator)return;
@@ -259,7 +261,7 @@ async function communityAction(k,id,b){
     const on=b.getAttribute('aria-pressed')==='true';
     document.querySelectorAll('[data-action^="mapCity:"]').forEach(el=>el.setAttribute('aria-pressed',String(!on&&el.dataset.action==='mapCity:'+id)));
     document.querySelectorAll('[data-action^="mapCity:"]').forEach(el=>el.classList.toggle('selected',!on&&(el.dataset.action==='mapCity:'+id||el.classList.contains('chip')&&id.split(',').includes(el.dataset.action.split(':')[1]))));
-    $('#inCity').innerHTML=cards(items.filter(i=>matchesSearch(i,{q,cat,filters})&&(on||id.split(',').includes(places[i.zip]?i.zip:'unknown'))),'Keine Angebote');
+    $('#inCity').innerHTML=cards(items.filter(i=>matchesSearch(i,{q,cat,filters,smart:smartQuery})&&(on||id.split(',').includes(places[i.zip]?i.zip:'unknown'))),'Keine Angebote');
     return;
  }
  if(k==='recognise')return recognise(b);
@@ -275,14 +277,14 @@ async function communityAction(k,id,b){
    setSession({id,name:memberName(id)});pending='';await sync();reset();return;
  }
  if(k==='watch'){
-  const rows=watches(),s={q:q.trim(),cat,filters:{...filters},id:crypto.randomUUID(),news:[]};
+  const rows=watches(),s={q:q.trim(),cat,smart:smartQuery,filters:{...filters},id:crypto.randomUUID(),news:[]};
   if(rows.some(r=>watchLabel(s)===watchLabel(r)))return toast('Diese Suche ist schon gespeichert.');
   s.seen=hitIds(items,s);save(searchKey(),[s,...rows]);return searchPanel();
  }
  if(k==='deleteWatch'){save(searchKey(),watches().filter(s=>s.id!==id));return searchPanel()}
  if(k==='useWatch'){
     await sync();const rows=watches(),s=rows.find(r=>r.id===id);if(!s)return;
-    q=s.q;cat=s.cat;filters=s.filters;s.news=[];save(searchKey(),rows);return go('market');
+    q=s.q;cat=s.cat;filters=s.filters;smartQuery=!!s.smart;s.news=[];save(searchKey(),rows);return go('market');
  }
  if(k==='matches'&&!uid()){pending='matches';return auth(false)}
  modal.close();page=k;active='';nav();window.scrollTo(0,0);
@@ -317,7 +319,7 @@ async function loadVision(){
  const net=tf.model({inputs:model.inputs,outputs:[model.outputs[0],model.getLayer('global_average_pooling2d_1').output]});
  return {net,refs};
 }
-async function inspectImage(src){
+async function imageEmbedding(src){
  const img=new Image();img.crossOrigin='anonymous';img.src=src;await img.decode();
  if(!visionModel)visionModel=loadVision().catch(e=>{visionModel=null;throw e});
  const {net,refs}=await visionModel;
@@ -328,7 +330,12 @@ async function inspectImage(src){
   return net.predict(tensor).map(t=>Array.from(t.dataSync()));
  });
  const length=Math.hypot(...v);
- const sims=refs.map(r=>r.reduce((a,x,i)=>a+v[i]*x,0)/length/10000);
+ if(!length)throw Error('Das Bild enthält keine unterscheidbaren Merkmale.');
+ return {prob,vector:v.map(x=>x/length),refs};
+}
+async function inspectImage(src){
+ const {prob,vector,refs}=await imageEmbedding(src);
+ const sims=refs.map(r=>r.reduce((a,x,i)=>a+vector[i]*x,0)/10000);
  const nearest=Math.max(...sims),best=sims.indexOf(nearest);
  if(nearest>.79)return {title:['Rucksack','Kopfhörer','Zimmerpflanze','Kamera','Sneaker','Tischlampe','Skateboard','Bücher','Trinkflasche','Holzspielzeug','Brettspiel','Laufrad'][best],category:examples[best].category};
  const index=prob.indexOf(Math.max(...prob));
@@ -347,8 +354,9 @@ async function recognise(button){
    if(!item){el.textContent='Kein eindeutiger Treffer. Probiere ein Foto vor einem ruhigen Hintergrund.';return}
    const form=$('#editor').elements;
    const gift=form.type.value==='Gratis',place=form.city.value.trim(),wish=form.wish.value.trim();
+   const notes=$('#assistKeywords').value.trim();
    const description=(gift?'Zu verschenken':'Zum Tauschen')+' · '+item.title+'. '+(place?'Abholung in '+place+'. ':'')+
-   (!gift&&wish?'Ich suche im Gegenzug '+wish+'. ':'')+'Schreib mir bei Interesse, dann vereinbaren wir die Übergabe.';
+   (notes?'Angaben: '+notes+'. ':'')+(!gift&&wish?'Ich suche im Gegenzug '+wish+'. ':'')+'Schreib mir bei Interesse, dann vereinbaren wir die Übergabe.';
    aiSuggestion={...item,description,src};
    el.innerHTML=`<div class="deal stack"><small>KI-Vorschlag · Bitte prüfen</small><b>${esc(item.title)} · ${esc(item.category)}</b>
     <p>${esc(description)}</p>${btn('applyAI','Vorschlag übernehmen','secondary')}</div>`;

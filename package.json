@@ -1,6 +1,11 @@
 {
   "name": "tauschrausch",
   "private": true,
-  "engines": { "node": ">=22" },
-  "scripts": { "start": "node server.mjs", "check": "node --check server.mjs && node --check app.js && node --check data.js && node --check exchange.js && node --check updates.js" }
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check app.js && node --check data.js && node --check exchange.js && node --check updates.js && node --check assist-core.js && node --check assist-ui.js && node --test test/assist.test.mjs"
+  }
 }
