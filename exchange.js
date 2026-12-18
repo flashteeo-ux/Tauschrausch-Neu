@@ -66,7 +66,11 @@ async function uploadPhoto(data) {
   await refreshSession();
   if (!uid()) throw Error('Melde dich erneut an.');
   const key = uid() + '/' + crypto.randomUUID() + '.jpg';
-  const blob = await (await fetch(data)).blob();
+  const prefix = 'data:image/jpeg;base64,';
+  if (!data.startsWith(prefix)) throw Error('Wähle ein gültiges Foto.');
+  const binary = atob(data.slice(prefix.length));
+  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+  const blob = new Blob([bytes], {type:'image/jpeg'});
   const result = await fetch(endpoint+'/'+storagePath+key, {
     method:'POST', headers:{ 'Content-Type':'image/jpeg'}, body:blob
   });
