@@ -203,12 +203,17 @@ function portrait(id) {
 function showProfile(id,requestId) {
   const person = profile(id);
   const offers = items.filter(i=>i.owner===id && available(i));
+ const t=requestId?trades.find(d=>d.id===requestId&&d.owner===uid()&&d.guest===id&&d.state==='pending'):null;
+ const ranked=t?recommendations(id,get(t.target)?.wish):[];
+ const hasMatches=ranked.some(row=>row.reasons.length);
+ const byId=new Map(ranked.map(row=>[row.offer.id,row.reasons]));
   const ratings = reviews.filter(r=>r.recipient===id);
   const own = uid()===id;
   const actions = uid() && !own ? btn('report:'+id,'Melden','link') + btn('block:'+id,blocked(id)?'Freigeben':'Blockieren','secondary') : '';
-  const choose = requestId ? `<form class="stack" id="counter" data-id="${esc(requestId)}">
-    <h3>Was möchtest du dafür?</h3>${offers.map(i=>`<label class="row pick"><input type="checkbox" name="selection" value="${i.id}"><img src="${esc(i.photo)}" alt="">${esc(i.title)}</label>`).join('')}
-    ${offers.length ? submit('Gegenvorschlag senden') : '<p>Derzeit keine verfügbaren Artikel.</p>'}</form>` : '';
+  const choose = t ? `<form class="stack" id="counter" data-id="${esc(requestId)}">
+    <h3>Was möchtest du dafür?</h3>${hasMatches?btn('suggestBundle:'+t.id,'Passende Gegenartikel vorauswählen','secondary'):''}
+ ${offers.filter(i=>!i.gift).map(i=>`<label class="row pick"><input type="checkbox" name="selection" value="${i.id}"><img src="${esc(i.photo)}" alt="">${esc(i.title)}${byId.get(i.id)?.length?'<small>'+esc(byId.get(i.id).join(', '))+'</small>':''}</label>`).join('')}
+    ${offers.some(i=>!i.gift) ? submit('Gegenvorschlag senden') : '<p>Derzeit keine verfügbaren Artikel.</p>'}</form>` : '';
   panel(memberName(id),`${profileCover(person)}<div class="row wrap">${portrait(id)} ${esc(person?.place)} ${actions}</div>
     <p class="desc">${esc(person?.bio)}</p>${choose}
     <h2>Verfügbare Artikel</h2><div class="grid">${cards(offers,'Noch keine Artikel')}</div>
@@ -236,14 +241,14 @@ function tradeCard(trade) {
   }
   if (trade.state==='proposed' && !own) actions.push(action('accept','Tausch bestätigen'));
   if (['pending','proposed'].includes(trade.state)) actions.push(own ? action('reject','Ablehnen','secondary') : action('cancel','Zurückziehen','secondary'));
-  if (trade.state==='matched') actions.push(btn('pickup:'+trade.id,'QR-Übergabe','secondary'),(own?trade.owner_done:trade.guest_done) ? 'Warte auf die zweite Bestätigung.' : action('complete','Übergabe bestätigen'));
+  if (trade.state==='matched') actions.push(btn('conflictHelp:'+trade.id,'Unstimmigkeit ordnen','secondary'),btn('pickup:'+trade.id,'QR-Übergabe','secondary'),(own?trade.owner_done:trade.guest_done) ? 'Warte auf die zweite Bestätigung.' : action('complete','Übergabe bestätigen'));
   if (trade.state==='completed' && !reviews.some(r=>r.exchange===trade.id && r.reviewer===uid())) actions.push(btn('rate:'+trade.id+':'+other,'Bewerten','primary'));
   if (!own || !['cancelled','rejected'].includes(trade.state) || messages.some(m=>m.item===item.id && m.guest===other)) actions.push(btn('talk:'+item.id+':'+trade.guest,'Zum Chat','secondary'));
   const summary=trade.chosen.map(id=>get(id)?.title || 'Entfernt').join(', ');
   return `<section class="deal stack"><small>${own?'Erhalten':'Gesendet'} · ${phases[trade.state]}</small>
     <h3>${esc(item.title)}</h3>${btn('profile:'+other,esc(memberName(other)),'link')}
     ${summary ? '<p>Im Gegenzug: '+esc(summary)+'</p>':''}
-    ${trade.state==='matched'?'<p>Vereinbart die Übergabe an einem öffentlichen Treffpunkt.</p>':''}
+    ${trade.state==='matched'?'<p>Vereinbart die Übergabe an einem öffentlichen Treffpunkt.</p><p>'+esc(assist.checklist[item.category]||assist.checklist.Sonstiges)+'.</p>':''}
     <div class="row wrap">${actions.join('')}</div></section>`;
 }
 function showTrades() {

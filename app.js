@@ -24,6 +24,7 @@ const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 const btn=(a,t,c='',label='')=>`<button type="button" class="${c}" data-action="${esc(a)}" ${label?'aria-label="'+esc(label)+'"':''}>${t}</button>`;
 const options=(list,value)=>list.map(x=>`<option ${x===value?'selected':''}>${esc(x)}</option>`).join('');
 const cats=['Alle','Elektronik','Wohnen','Kleidung','Sport','Bücher','Spiele','Gratis'],icons=['all','tech','home','shirt','sport','book','game','gift'], qualities=['Wie neu','Sehr gut','Gut','Gebraucht'];
+let smartQuery=false;
 let page='market',q='',cat='Alle',order='Neueste',filters={},pending='',picture='',timer,active='';
 const likes=()=>read('likes-'+(uid()||'guest'),[]),get=id=>items.find(i=>i.id===id);
 const avatar=()=>demo&&uid()==='Lukas'&&!profile(uid())?.avatar?'<img class="avatar" src="lukas.jpg" alt="Lukas">':portrait(uid());
@@ -68,7 +69,7 @@ function cards(list,empty,action='reset',label='Zum Markt'){
  return list.map(i=>`<article class="card">${btn('show:'+i.id,`<span class="photo"><img src="${esc(i.photo)}" alt="">${badge(i)}</span><strong>${esc(i.title)}</strong>${meta(i)}`,'product')}${btn('like:'+i.id,ic('heart'),'circle heart '+(likes().includes(i.id)?'liked':''),'Merkliste für '+i.title+' ändern')}</article>`).join('')||`<div class="empty"><h3>${empty}</h3>${btn(action,label,'secondary')}</div>`
 }
 function feed(){
- const list=items.filter(i=>matchesSearch(i,{q,cat,filters}));
+ const list=items.filter(i=>matchesSearch(i,{q,cat,filters,smart:smartQuery}));
  if(order==='Älteste')list.reverse();if(order==='Titel A–Z')list.sort((a,b)=>a.title.localeCompare(b.title,'de'));
  $('#results').innerHTML = !items.length
    ? cards([], 'Noch keine Inserate', 'new', 'Erstes Inserat erstellen')
@@ -78,8 +79,8 @@ function feed(){
 function market(){
  main.innerHTML=`<section class="hero"><img src="hero.jpg?v=olive1" alt=""><h1>Gute Dinge?<br><span>Zweite Runde.</span></h1><p>Tausche und verschenke Dinge in deiner Nähe. <span>Ganz ohne Geld.</span></p><form id="search" class="search row">${ic('search')}<input aria-label="Inserate suchen" type="search" placeholder="Inserate suchen" value="${esc(q)}"><button class="primary">Suchen</button></form></section>
  <div class="chips row"><div class="scroll">${cats.map((c,j)=>btn('cat:'+c,ic(icons[j])+c,'chip '+(cat===c?'on':''))).join('')}</div>${btn('filters',ic('filter')+'Filter','chip filter '+(Object.values(filters).some(Boolean)?'on':''),'Filter')}</div>
- ${toolStrip()}<div class="section spread"><h2 id="heading"></h2><label class="sort">${ic('sort')}<select aria-label="Sortieren">${options(['Neueste','Älteste','Titel A–Z'],order)}</select>${ic('down')}</label></div><div id="results" class="grid"></div>`;
- $('.search input').oninput=e=>{q=e.target.value;feed()};$('.sort select').onchange=e=>{order=e.target.value;feed()};feed()
+ ${toolStrip()}${assistMarket()}<div class="section spread"><h2 id="heading"></h2><label class="sort">${ic('sort')}<select aria-label="Sortieren">${options(['Neueste','Älteste','Titel A–Z'],order)}</select>${ic('down')}</label></div><div id="results" class="grid"></div>`;
+ $('.search input').oninput=e=>{smartQuery=false;q=e.target.value;feed()};$('.sort select').onchange=e=>{order=e.target.value;feed()};feed()
 }
 
 const select=(label,key,list,value,first='')=>`<label class="field">${label}<select name="${key}">${first?'<option value="">'+first+'</option>':''}${options(list,value)}</select></label>`;
@@ -121,7 +122,10 @@ function panel(title,content,back='market',label='Markt'){
 function editor(i={}){
  picture=i.photo||'';
  panel(i.id?'Inserat bearbeiten':'Inserat erstellen',`<form id="editor" class="stack" data-id="${i.id||''}"><label class="upload"><input aria-label="Foto auswählen" type="file" accept="image/*" ${picture?'':'required'}><span>${picture?'Foto ändern':'+ Foto auswählen'}</span></label>
- <button type="button" id="recognise" class="secondary" data-action="recognise">✧ Foto mit KI erkennen</button><div id="suggestion" aria-live="polite"></div>
+ <button type="button" id="recognise" class="secondary" data-action="recognise">✧ Titel und Beschreibung vorschlagen</button><div id="suggestion" aria-live="polite"></div>
+ <label class="field">Stichworte für den Vorschlag <small>Optional. Erscheinen erst, wenn du den Vorschlag übernimmst.</small><input id="assistKeywords" type="text" maxlength="160" placeholder="z. B. 24 Liter, mit Regenschutz"></label>
+ <div class="row wrap">${btn('photoCheck','Fotos prüfen','secondary')}${btn('conditionHelp','Zustand und Reparatur','secondary')}</div>
+ <div id="assistEditorResult" aria-live="polite"></div>
  ${field('Titel','title',i.title)}<label class="field">Beschreibung<textarea name="description" rows="3" required maxlength="1500" placeholder="Was sollte man über den Artikel wissen?">${esc(i.description)}</textarea></label>
  ${select('Angebot','type',['Tauschen','Gratis'],i.gift?'Gratis':'Tauschen')}<div class="pair">${select('Kategorie','category',cats.slice(1,-1).concat('Sonstiges'),i.category)}${select('Zustand','quality',qualities,i.quality)}</div>
  <div id="wish">${field('Tauschwunsch','wish',i.wish,'maxlength="90" placeholder="Optional, z. B. Brettspiel oder Bücher"')}</div>
@@ -182,7 +186,7 @@ function go(a){
  }
  window.scrollTo(0,0)
 }
-function reset(){cat='Alle';q='';filters={};order='Neueste';go('market')}
+function reset(){smartQuery=false;cat='Alle';q='';filters={};order='Neueste';go('market')}
 function error(e){const el=$(modal.open?'dialog .error':'main .error');const msg=e.status===403?'Diese Aktion ist für dein Konto nicht verfügbar.':e.name==='QuotaExceededError'?'Speicher voll. Lösche ein altes Inserat oder wähle ein kleineres Bild.':e.message;if(el)el.textContent=msg;else toast(msg)}
 async function signed(){await sync();go(pending||'account');pending=''}
 document.addEventListener('click',async e=>{
@@ -193,6 +197,9 @@ document.addEventListener('click',async e=>{
  case 'demoMember':case 'demoChooser':case 'reviewQueue':case 'moderate':case 'resolve':case 'flag':
  case 'pickup':case 'recognise':case 'applyAI':case 'mapCity':
    await communityAction(k,id,b);break;
+ case 'natural':case 'similarPhoto':case 'offerQuestion':case 'translateOffer':case 'photoCheck':
+ case 'conditionHelp':case 'chain':case 'chainDraft':case 'reportRecap':case 'conflictHelp':case 'suggestBundle':
+   await assistAction(k,id,b);break;
  case 'close':modal.close();break;
  case 'forgot':recoveryForm();break;
  case 'profileEdit':profileForm();break;
@@ -248,6 +255,8 @@ document.addEventListener('submit',async e=>{
  if (f.dataset.busy) return;
  const d=Object.fromEntries(new FormData(f)),submitter=e.submitter;if(submitter)submitter.disabled=true;
  try{switch(f.id){
+ case 'assistSearch':case 'assistQuestion':case 'assistConflict':case 'assistTranslate':case 'assistPhoto':
+   await assistSubmit(f);break;
  case 'recover':
    await request('auth/v1/recover?redirect_to='+encodeURIComponent(location.origin+location.pathname),'POST',{email:d.email.trim()});
    modal.close();toast('Prüfe dein E-Mail-Postfach.');break;

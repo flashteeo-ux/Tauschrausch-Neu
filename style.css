@@ -362,3 +362,11 @@ dialog:has(.listing) { width:min(94%,940px); }
   .listing { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:start; gap:24px; }
   .listing-frame { height:min(59dvh,530px); }
 }
+
+.assist-panel { min-width:0; overflow-wrap:anywhere; }
+#assistResult { white-space:pre-wrap; }
+.assist-panel form { margin:0; }
+.assist-panel input[type=checkbox] { width:auto; }
+.assist-panel blockquote { margin:0; padding:14px; border-left:3px solid var(--olive); background:var(--l); }
+.assist-panel .deal { white-space:normal; }
+.assist-panel h2 { padding-right:42px; }
